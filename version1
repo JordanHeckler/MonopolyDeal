@@ -1,0 +1,205 @@
+# Monopoly Deal - Online Multiplayer Card Game
+
+## Overview
+
+This is an online 5-player implementation of the Monopoly Deal card game. The application enables real-time multiplayer gameplay through WebSocket connections, featuring the complete official 110-card deck with property sets, basic action cards, and strategic card-based mechanics. Players can create or join game rooms, manage their hands, build property collections, and compete to complete three full property sets to win.
+
+**Current Implementation Status (November 2025):**
+- ✅ Complete multiplayer room management and lobby system
+- ✅ Memorable single-word room codes (e.g., "APPLE", "TIGER", "OCEAN") for easy sharing
+- ✅ Turn-based gameplay with proper security (client + server validation)
+  - Players MUST draw cards before playing (enforced on both client and server)
+  - Smart card selection with auto-deselect: clicking a new card automatically deselects previous card(s)
+  - Exception: Rent + Double Rent combo (the only valid 2-card play in Monopoly Deal)
+  - Up to 3 plays per turn
+  - Official rule: Draw 5 cards when starting turn with empty hand (normally draw 2)
+- ✅ Property management and money banking
+- ✅ All action cards fully implemented with multi-step target selection modals:
+  - Pass Go, Birthday: Auto-play with broadcast payment collection
+  - Debt Collector: Player selection → execute (single-target, requires full payment)
+  - Rent: Property set selection → optional player selection → execute
+    - Dual-color rent cards (2 colors): Charges ALL players simultaneously (broadcast)
+    - Multi-color rent cards (10 colors): Charges ONE selected player (single-target)
+  - Sly Deal: Player selection → target property selection → execute (CANNOT steal from complete sets per official rules)
+  - Forced Deal: Player → your property → their property → execute
+  - Deal Breaker: Player (with complete sets only) → complete set selection → execute
+  - House: Complete property set selection → place house (+$3M rent bonus)
+  - Hotel: Complete property set with house selection → place hotel (+$4M rent bonus)
+- ✅ Just Say No card functionality:
+  - Can counter Rent (all types), Debt Collector, Birthday, Sly Deal, Forced Deal, and Deal Breaker
+  - Integrated into payment modal for seamless UX (players can pay OR use Just Say No)
+  - All counterable actions marked with canCounter: true in pending action state
+- ✅ Broadcast payment system for Birthday and dual-color Rent cards:
+  - Server validates player is in requiredPlayerIds before accepting payment/skip
+  - Prevents "This action is not targeting you" errors for legitimate responders
+  - Players must pay maximum they can afford (minimum of amount owed OR total available)
+  - Players with no cards can skip payment
+  - Payment progress tracked with checkmarks showing who has paid/skipped
+  - Action completes when all required players respond
+  - Just Say No option available in payment modal
+  - Uses handlePayment for tracking multiple player responses
+- ✅ Single-target payment system for Debt Collector and multi-color Rent:
+  - Server validates targetId matches responding player
+  - Players must pay full amount owed (no partial payments)
+  - Payment modal validates player has sufficient cards
+  - Just Say No option available in payment modal
+  - Uses resolveRentPayment for strict amount validation
+- ✅ House/Hotel rent bonuses automatically calculated and displayed
+  - Frontend sends property set ID (not color) for precise targeting
+  - Backend validates placement on complete sets only
+- ✅ Property rearrangement feature for moving wildcards between valid sets
+- ✅ Sly Deal protection: Cannot steal properties from complete sets
+  - Frontend filters to show only incomplete sets as valid targets
+  - Backend validates both on initiation and execution to prevent exploits
+- ✅ Win condition detection and display
+- ✅ Mobile-optimized UI:
+  - Scrollable game table ensures all action buttons accessible on small screens
+  - Flex-wrap on action button containers for proper wrapping
+  - Payment modal positioned near top of viewport (10% from top) for better button accessibility on mobile
+  - Payment modal buttons wrap on narrow viewports
+  - Consolidated TurnActions component directly above PlayerHand:
+    - All action buttons (Draw Cards, End Turn, Bank, Play as Property, Play Action) in single section
+    - Left-aligned layout with tight spacing (gap-2)
+    - Consistent button sizing (size="sm")
+    - End Turn button uses red/destructive variant for visual distinction
+    - Column layout with status row and left-aligned button row
+    - Buttons wrap responsively on narrow viewports
+- ✅ Color-coded rent card displays:
+  - Dual-color rent cards (e.g., Brown/Light Blue) show split gradient headers matching both property colors
+  - Multi-color/rainbow rent cards (10 colors) show rainbow gradient headers (red→yellow→green→blue→purple)
+  - Rent cards can be banked as money (valid Monopoly Deal rule)
+- ✅ Proper card banking rules:
+  - Regular property cards CANNOT be banked (must be played as properties)
+  - Money, action cards, property wildcards, and rent cards CAN be banked
+  - Enforced in UI by only showing "Bank" button for bankable card types
+
+## User Preferences
+
+Preferred communication style: Simple, everyday language.
+
+## System Architecture
+
+### Frontend Architecture
+
+**Framework**: React with TypeScript using Vite as the build tool and development server.
+
+**UI Component System**: Shadcn/ui component library with Radix UI primitives, providing accessible and customizable components following the "new-york" style variant. The design system uses Tailwind CSS with a custom configuration that emphasizes Material Design principles combined with classic Monopoly board game aesthetics.
+
+**State Management**: 
+- Real-time game state managed through Socket.IO client connections
+- React Context API for WebSocket connection management (SocketContext)
+- @tanstack/react-query for any REST API data fetching and caching
+- Local component state with React hooks for UI interactions
+
+**Routing**: Wouter for lightweight client-side routing (though the application is primarily single-page with game state transitions).
+
+**Design System**:
+- Typography: Kumbh Sans (body text) and Bebas Neue (headers/titles)
+- Color-coded property cards matching official Monopoly colors
+- Responsive card grid layouts using CSS Grid with auto-fit
+- Tailwind spacing primitives (2, 3, 4, 6, 8, 12)
+- Material Design-inspired elevation system with shadow utilities
+
+**Key UI Components**:
+- GameTable: Main game view with full viewport layout
+- PlayerHand: Sortable card collection display
+- PropertySet: Property collection visualization with completion indicators
+- OpponentDisplay: Compact view of other players' game states
+- ActionModal: Dialog system for interactive card actions
+- GameLobby: Pre-game room with player list and ready states
+
+### Backend Architecture
+
+**Runtime**: Node.js with Express.js framework using ESM modules.
+
+**Real-time Communication**: Socket.IO server for bidirectional event-based communication. The WebSocket layer handles all game state synchronization, player actions, and turn management.
+
+**Game Engine** (`server/gameEngine.ts`): Pure TypeScript game logic functions for:
+- Deck creation and shuffling (110-card official Monopoly Deal deck)
+- Turn management and play validation
+- Card action resolution (rent, deal-breaker, sly deal, forced deal, house, hotel, etc.)
+- Property set management and completion detection
+- Win condition checking (3 complete property sets)
+- Payment and debt resolution system
+- Room code generation using single words from 100-word vocabulary for easy verbal sharing
+- Rent calculation with house (+$3M) and hotel (+$4M) bonuses
+
+**State Storage** (`server/storage.ts`): Interface-based storage abstraction with an in-memory implementation (MemStorage). The design allows for future database persistence without changing game logic.
+
+**API Design**: Primarily event-driven through Socket.IO rather than REST endpoints. Socket events include:
+- Room management: create-room, join-room, start-game
+- Turn actions: draw-cards, play-card, end-turn
+- Interactive actions: respond-to-action (for Just Say No, payments, etc.)
+- State synchronization: game-state, player-disconnected, player-reconnected
+
+**Session Management**: Uses express-session middleware prepared for PostgreSQL session storage via connect-pg-simple, though currently using in-memory sessions.
+
+### Data Schema & Models
+
+**Shared Schema** (`shared/schema.ts`): Zod-based type definitions shared between client and server:
+
+- **Card Types**: Money, Property, Action, Rent, Property-Wildcard
+- **Property Colors**: 10 distinct colors matching official Monopoly properties (brown, lightblue, pink, orange, red, yellow, green, darkblue, railroad, utility)
+- **Property Set Requirements**: Hardcoded counts for each color (e.g., 3 reds, 2 browns, 4 railroads)
+- **GameState**: Complete game state including players, deck, discard pile, current turn, and pending actions
+- **Player**: Hand cards, property sets, bank (money), and connection status
+- **PendingAction**: System for handling interactive card responses (Just Say No, payment requests)
+
+**Deck Composition**: Precisely matches official 110-card Monopoly Deal deck with exact card counts:
+- 20 money cards (various denominations)
+- 28 single-color property cards
+- 11 dual-color property wildcard cards
+- 10 rent cards (color-specific and multi-color)
+- 34 action cards (Deal Breaker, Sly Deal, Forced Deal, Debt Collector, Birthday, Pass Go, Just Say No, House, Hotel, Double Rent)
+- 3 railroads
+- 4 utilities
+
+### Build & Development
+
+**Development Mode**: Vite dev server with HMR, running Express backend on the same process. Socket.IO server attached to the same HTTP server for seamless WebSocket connections.
+
+**Production Build**: 
+- Frontend: Vite builds to `dist/public`
+- Backend: esbuild bundles server code to `dist/index.js` as ESM
+- Single Node.js process serves both static files and WebSocket connections
+
+**TypeScript Configuration**: Strict mode enabled with path aliases (@/ for client, @shared for shared types). Incremental compilation for faster rebuilds.
+
+**Database Schema**: Drizzle ORM configured for PostgreSQL with schema defined in `shared/schema.ts`, though currently not used (relying on in-memory storage).
+
+## External Dependencies
+
+### Core Framework Dependencies
+- **React 18**: UI rendering with modern hooks
+- **Express.js**: HTTP server and middleware
+- **Socket.IO**: Real-time bidirectional communication (v3.x)
+- **Vite**: Frontend build tool and development server
+- **TypeScript**: Type safety across full stack
+
+### UI Component Libraries
+- **Radix UI**: Headless accessible component primitives (~20 components)
+- **Tailwind CSS**: Utility-first styling framework
+- **Lucide React**: Icon system
+- **class-variance-authority**: Component variant management
+- **wouter**: Lightweight routing
+
+### Data Management
+- **@tanstack/react-query**: Server state management
+- **Zod**: Runtime type validation and schema definition
+- **Drizzle ORM**: Database toolkit (configured but not actively used)
+- **@neondatabase/serverless**: PostgreSQL driver for Neon
+
+### Session & Storage
+- **express-session**: Session middleware
+- **connect-pg-simple**: PostgreSQL session store adapter (configured for future use)
+
+### Development Tools
+- **tsx**: TypeScript execution for development
+- **esbuild**: Fast JavaScript bundler for production
+- **Replit plugins**: Development enhancements (error modal, cartographer, dev banner)
+
+### Database
+**PostgreSQL**: Configured via Drizzle with connection to Neon serverless Postgres. Environment variable `DATABASE_URL` required. Currently, the application uses in-memory storage for game state, but the database infrastructure is prepared for persistent storage of game history, user accounts, or session data.
+
+### Fonts
+- **Google Fonts**: Kumbh Sans and Bebas Neue loaded from CDN
